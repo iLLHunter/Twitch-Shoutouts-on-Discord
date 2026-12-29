@@ -5,12 +5,29 @@ const TWITCH_LOGIN = /^[A-Za-z0-9_]{1,25}$/;
 
 export function readConfig(env) {
   const listUrl = httpUrl(env.STREAMERS_URL, "STREAMERS_URL");
-  const webhookUrl = discordWebhookUrl(env.DISCORD_WEBHOOK_URL, "DISCORD_WEBHOOK_URL");
   const clientId = env.TWITCH_CLIENT_ID?.trim();
   const clientSecret = env.TWITCH_CLIENT_SECRET?.trim();
   if (!clientId || !clientSecret) {
     throw new Error("Set TWITCH_CLIENT_ID and the TWITCH_CLIENT_SECRET secret");
   }
+  const { listRoute, ownRoute, myChannel } = readRoutes(env);
+  const silent = String(env.SILENT_DURING_MYCHANNEL_STREAMS ?? "false").trim().toLowerCase();
+  if (!["true", "false"].includes(silent)) {
+    throw new Error("SILENT_DURING_MYCHANNEL_STREAMS must be true or false");
+  }
+  if (silent === "true" && !myChannel) {
+    throw new Error("Set MYCHANNEL to use SILENT_DURING_MYCHANNEL_STREAMS");
+  }
+  const cooldownHours = String(env.SHOUTOUT_COOLDOWN_HOURS ?? "4").trim();
+  if (!/^(?:[1-9]|1[0-9]|2[0-4])$/.test(cooldownHours)) {
+    throw new Error("SHOUTOUT_COOLDOWN_HOURS must be a whole number from 1 to 24");
+  }
+  const cooldownMs = Number(cooldownHours) * 60 * 60 * 1000;
+  return { listUrl, listRoute, ownRoute, myChannel, silent: silent === "true", clientId, clientSecret, cooldownMs };
+}
+
+export function readRoutes(env) {
+  const webhookUrl = discordWebhookUrl(env.DISCORD_WEBHOOK_URL, "DISCORD_WEBHOOK_URL");
   const guildId = env.DISCORD_GUILD_ID?.trim();
   const channelId = env.DISCORD_CHANNEL_ID?.trim();
   if ((guildId && !/^\d+$/.test(guildId)) || (channelId && !/^\d+$/.test(channelId))) {
@@ -20,10 +37,6 @@ export function readConfig(env) {
     env.EMBED_MESSAGE ?? "Hey check out {name}! They are live at {url}",
     roleId(env.DISCORD_MENTION_ROLE_ID, "DISCORD_MENTION_ROLE_ID"));
   const myChannel = env.MYCHANNEL?.trim();
-  const silent = String(env.SILENT_DURING_MYCHANNEL_STREAMS ?? "false").trim().toLowerCase();
-  if (!["true", "false"].includes(silent)) {
-    throw new Error("SILENT_DURING_MYCHANNEL_STREAMS must be true or false");
-  }
   let ownRoute;
   if (myChannel) {
     if (!TWITCH_LOGIN.test(myChannel)) throw new Error("MYCHANNEL must be a Twitch account login");
@@ -36,15 +49,8 @@ export function readConfig(env) {
       : webhookUrl;
     ownRoute = discordRoute(ownWebhook, guildId, ownChannelId, "MYEMBED_MESSAGE", env.MYEMBED_MESSAGE,
       roleId(env.DISCORD_MYMENTION_ROLE_ID, "DISCORD_MYMENTION_ROLE_ID"));
-  } else if (silent === "true") {
-    throw new Error("Set MYCHANNEL to use SILENT_DURING_MYCHANNEL_STREAMS");
   }
-  const cooldownHours = String(env.SHOUTOUT_COOLDOWN_HOURS ?? "4").trim();
-  if (!/^(?:[1-9]|1[0-9]|2[0-4])$/.test(cooldownHours)) {
-    throw new Error("SHOUTOUT_COOLDOWN_HOURS must be a whole number from 1 to 24");
-  }
-  const cooldownMs = Number(cooldownHours) * 60 * 60 * 1000;
-  return { listUrl, listRoute, ownRoute, myChannel, silent: silent === "true", clientId, clientSecret, cooldownMs };
+  return { listRoute, ownRoute, myChannel };
 }
 
 function roleId(value, setting) {
@@ -205,7 +211,7 @@ export async function verifyWebhook(request, config) {
   return null;
 }
 
-export async function sendShoutout(request, config, name) {
+export async function sendShoutout(request, config, name, { test = false } = {}) {
   const streamUrl = `https://twitch.tv/${name}`;
   const roles = new Set(config.mentionRoleId ? [config.mentionRoleId] : []);
   const description = config.template
@@ -228,8 +234,9 @@ export async function sendShoutout(request, config, name) {
       throw new Error(`${config.setting} contains too many Discord role mentions`);
     }
     payload.content = content;
-    payload.allowed_mentions = { roles: [...roles] };
+    if (!test) payload.allowed_mentions = { roles: [...roles] };
   }
+  if (test) payload.embeds[0].footer = { text: "Test shoutout" };
   const response = await request(webhookUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

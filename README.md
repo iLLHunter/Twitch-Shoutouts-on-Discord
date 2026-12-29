@@ -6,9 +6,23 @@ After a confirmed shoutout for a listed account, the account enters a cooldown. 
 
 `MYCHANNEL` uses its own template and destination and can be announced once for every broadcast, including if the login is also in the list. When silent mode is enabled, only your channel can be announced while it is live. Listed broadcasts that the Worker detects starting during your stream are skipped for the entire broadcast.
 
+## Prerequisites
+
+1. Install Node.js 22.12 or later, which includes npm. On Windows, install the current LTS release with winget, then open a new terminal so `node` and `npm` are on your `PATH`. On other systems, use the [Node.js downloads](https://nodejs.org/en/download).
+
+   ```sh
+   winget install -e --id OpenJS.NodeJS.LTS
+   ```
+
+2. From this folder, install the latest Wrangler, Cloudflare's command-line tool.
+
+   ```sh
+   npm i -D wrangler@latest
+   ```
+
 ## Set up a Discord server
 
-Use one Worker, one D1 database, and a webhook for each Discord announcement channel. Install Node.js 22.12 or later and run `npm ci` from this folder.
+Use one Worker, one D1 database, and a webhook for each Discord announcement channel.
 
 1. Publish a UTF-8 `.txt` file at a public URL that serves the raw file. Put one Twitch account login per line. Blank lines are ignored and duplicate logins are matched case-insensitively. The Worker checks the same URL every minute, so edits to the file take effect without redeploying.
 
@@ -72,6 +86,18 @@ For an existing installation, apply the D1 migrations before deploying the updat
 
 Minute polling can miss broadcasts that start and end between checks. If Discord accepts a post but the Worker loses the response or cannot record the success in D1, a later check can retry that post.
 
+## Send a test shoutout
+
+Once `secrets.json` contains your webhook URL, send a real message to Discord from this folder.
+
+```sh
+npm run test:shoutout
+```
+
+It posts one shoutout for a sample streamer using `EMBED_MESSAGE`, with a "Test shoutout" footer. To test your own channel's template and webhook instead, run `npm run test:shoutout -- mychannel`. Role mentions appear in the message but do not ping anyone.
+
+The command reads `vars` from `wrangler.jsonc` and the webhook URLs from `secrets.json`, so it does not see values you set only in the Cloudflare dashboard. It checks the webhook, its configured server and channel IDs, and the message. It does not check Twitch, the streamer list, or the deployed Worker, and it does not affect cooldowns.
+
 ## Set up Discord role mentions
 
 1. Enable **Developer Mode** under Discord **User Settings → Advanced**. In **Server Settings → Roles**, right-click the role and choose **Copy Role ID**. [Discord Developer Mode](https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID)
@@ -80,4 +106,4 @@ Minute polling can miss broadcasts that start and end between checks. If Discord
 
 ## Local verification
 
-Run `npm test` to exercise the scheduled handler with local D1 and simulated Twitch and Discord responses. It requires no service credentials. Run `npx wrangler deploy --dry-run` to validate the bundle without deploying.
+Run `npm test` to exercise the scheduled handler with local D1 and simulated Twitch and Discord responses. It requires no service credentials and posts nothing to Discord. Run `npx wrangler deploy --dry-run` to validate the bundle without deploying.

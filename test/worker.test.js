@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { test } from "node:test";
 import { getPlatformProxy } from "wrangler";
+import { sendTestShoutout } from "../scripts/shoutout-check.js";
 import { readConfig } from "../src/services.js";
 import worker from "../src/worker.js";
 
@@ -287,4 +288,43 @@ test("moves template and configured roles above each embed with an explicit Disc
       embeds: [{ description: "Example_One is live @everyone" }],
     },
   ]);
+});
+
+test("sends a labelled test shoutout that shows roles without pinging or recording a broadcast", async (t) => {
+  const { upstream, config, sent } = await setup(t, {
+    ...ownSettings,
+    STREAMERS_URL: "",
+    TWITCH_CLIENT_ID: "",
+    DISCORD_CHANNEL_ID: "20",
+    DISCORD_MENTION_ROLE_ID: "333",
+  });
+  await sendTestShoutout(config);
+  await sendTestShoutout(config, "mychannel");
+  assert.deepEqual(upstream.destinations, ["/api/webhooks/123/test-token", "/api/webhooks/456/own-test-token"]);
+  assert.deepEqual(upstream.shoutouts, [
+    {
+      content: "<@&333>",
+      allowed_mentions: { parse: [] },
+      embeds: [{
+        description: "Hey check out Twitch! They are live at https://twitch.tv/Twitch",
+        footer: { text: "Test shoutout" },
+      }],
+    },
+    {
+      allowed_mentions: { parse: [] },
+      embeds: [{ description: "I am live at https://twitch.tv/My_Stream!", footer: { text: "Test shoutout" } }],
+    },
+  ]);
+  assert.deepEqual(await sent(), []);
+});
+
+test("test shoutout reports a wrong channel, a deleted webhook and an unset own channel", async (t) => {
+  const { upstream, config } = await setup(t, { DISCORD_CHANNEL_ID: "30" });
+  await assert.rejects(sendTestShoutout(config), /Discord webhook does not match/);
+  assert.equal(upstream.shoutouts.length, 0);
+  await assert.rejects(sendTestShoutout(config, "mychannel"), /Set MYCHANNEL/);
+  await assert.rejects(sendTestShoutout(config, "typo"), /Unknown destination/);
+  config.DISCORD_CHANNEL_ID = "20";
+  upstream.webhook = async () => new Response(null, { status: 404 });
+  await assert.rejects(sendTestShoutout(config), /did not accept/);
 });

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
+    "test:shoutout": "node scripts/send-shoutout.js",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
